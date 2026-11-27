@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "faltnotiz", "runtimeExecutable": "python3", "runtimeArgs": ["tools/serve.py", "8792"], "port": 8792 }
+  ]
+}
