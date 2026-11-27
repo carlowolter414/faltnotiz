@@ -1,5 +1,5 @@
 // Service Worker: Netzwerk zuerst (Updates kommen sofort an), Cache als Offline-Rückfall.
-const CACHE = 'faltnotiz-v1';
+const CACHE = 'faltnotiz-v2';
 const FILES = [
   './',
   'index.html',
@@ -13,6 +13,7 @@ const FILES = [
   'js/theme.js',
   'js/storage.js',
   'js/exporter.js',
+  'js/sections.js',
   'icons/icon-180.png',
   'icons/icon-192.png',
   'icons/icon-512.png',

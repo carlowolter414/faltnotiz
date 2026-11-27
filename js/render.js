@@ -14,13 +14,28 @@ export function strokePath(s) {
   return p;
 }
 
-/** Position des Falz-Reiters in Bildschirmkoordinaten. */
+export const TAB_NAME_W = 112;
+export const TAB_OPEN_W = 78;
+export const TAB_H = 30;
+
+/**
+ * Position des Abschnitt-Reiters in Bildschirmkoordinaten.
+ * Linker Teil = Name (antippen: benennen), rechter Teil = ↕ (antippen: ausklappen).
+ * Ziehen am Reiter verschiebt den Abschnitt.
+ */
 export function edgeTabRect(edge, view, w) {
   const sy = (edge.d - view.y) * view.z;
   const right = Math.min((PAGE_W - view.x) * view.z, w) - 10;
-  const tw = 82;
-  const th = 26;
-  return { x: right - tw, y: sy - th / 2, w: tw, h: th, sy };
+  const tw = TAB_NAME_W + TAB_OPEN_W;
+  const x = right - tw;
+  return { x, y: sy - TAB_H / 2, w: tw, h: TAB_H, sy, splitX: x + TAB_NAME_W };
+}
+
+function ellipsize(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t + '…';
 }
 
 export function formatLen(units) {
@@ -234,11 +249,34 @@ export function renderScene(o) {
       ctx.shadowBlur = 0;
       ctx.strokeStyle = T.tabBorder;
       ctx.stroke();
+      if (o.dragFoldId === e.fold.id) {
+        ctx.fillStyle = T.accent;
+        ctx.globalAlpha = 0.25;
+        roundRect(ctx, r.x, r.y, r.w, r.h, r.h / 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.beginPath();
+      ctx.moveTo(r.splitX, r.y + 6);
+      ctx.lineTo(r.splitX, r.y + r.h - 6);
+      ctx.strokeStyle = T.tabBorder;
+      ctx.stroke();
+      ctx.textBaseline = 'middle';
+      const cy = r.y + r.h / 2 + 0.5;
+      ctx.textAlign = 'left';
+      if (e.fold.name) {
+        ctx.fillStyle = T.tabFg;
+        ctx.font = '600 13px -apple-system, system-ui, sans-serif';
+        ctx.fillText(ellipsize(ctx, e.fold.name, r.splitX - r.x - 22), r.x + 12, cy);
+      } else {
+        ctx.fillStyle = T.tabDim;
+        ctx.font = '500 13px -apple-system, system-ui, sans-serif';
+        ctx.fillText('＋ Name', r.x + 12, cy);
+      }
       ctx.fillStyle = T.tabFg;
       ctx.font = '600 12px -apple-system, system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('↕ ' + formatLen(e.len), r.x + r.w / 2, r.y + r.h / 2 + 0.5);
+      ctx.fillText('↕ ' + formatLen(e.len), r.splitX + TAB_OPEN_W / 2, cy);
     }
     ctx.restore();
   }

@@ -142,3 +142,53 @@ test('Farben: Helligkeit spiegeln ist umkehrbar', () => {
   const back = invertLightness(invertLightness(c));
   assert.ok(Math.abs(parseInt(back.slice(1, 3), 16) - 0x33) <= 2);
 });
+
+import { moveSection, splitAtYs } from '../js/sections.js';
+
+test('Abschnitt nach unten verschieben', () => {
+  const doc = createDoc();
+  const fold = { id: 'f', y0: 100, y1: 200 };
+  doc.folds = [fold];
+  const inFold = makeStroke({ tool: 'fineliner', color: 'ink', width: 2, pts: [10, 150, 0.5, 20, 160, 0.5], z: 1 });
+  const between = makeStroke({ tool: 'fineliner', color: 'ink', width: 2, pts: [10, 300, 0.5, 20, 310, 0.5], z: 2 });
+  const after = makeStroke({ tool: 'fineliner', color: 'ink', width: 2, pts: [10, 600, 0.5, 20, 610, 0.5], z: 3 });
+  doc.strokes = [inFold, between, after];
+  const r = moveSection(doc, fold, 500);
+  const byZ = Object.fromEntries(r.strokes.map((s) => [s.z, s]));
+  close(byZ[1].pts[1], 450); // Abschnitt endet bei 500
+  close(byZ[2].pts[1], 200); // rückt um 100 hoch
+  close(byZ[3].pts[1], 600); // unverändert
+  close(r.folds[0].y0, 400);
+  close(r.folds[0].y1, 500);
+  // Anzeige: Kante liegt jetzt bei 400
+  close(buildLayout(r.folds).edges[0].d, 400);
+});
+
+test('Abschnitt nach oben verschieben, mit inneren Falten', () => {
+  const doc = createDoc();
+  const outer = { id: 'o', y0: 400, y1: 500 };
+  const inner = { id: 'i', y0: 420, y1: 440 };
+  doc.folds = [outer, inner];
+  doc.strokes = [makeStroke({ tool: 'fineliner', color: 'ink', width: 2, pts: [10, 50, 0.5, 20, 60, 0.5], z: 1 })];
+  const r = moveSection(doc, outer, 30);
+  const o = r.folds.find((f) => f.id === 'o');
+  const i = r.folds.find((f) => f.id === 'i');
+  close(o.y0, 30);
+  close(i.y0, 50);
+  close(r.strokes[0].pts[1], 150);
+});
+
+test('Striche über Grenzen werden geteilt', () => {
+  const pieces = splitAtYs([0, 0, 0.5, 0, 300, 0.5], [100, 200]);
+  assert.equal(pieces.length, 3);
+  close(pieces[0][4], 100);
+  close(pieces[1][1], 100);
+  close(pieces[2][1], 200);
+});
+
+test('Ziel im eigenen Abschnitt ändert nichts', () => {
+  const doc = createDoc();
+  const fold = { id: 'f', y0: 100, y1: 200 };
+  doc.folds = [fold];
+  assert.equal(moveSection(doc, fold, 150), null);
+});

@@ -66,6 +66,9 @@
         <button id="btnTheme" class="icon" title="Hintergrund Schwarz/Weiß" aria-label="Hintergrund wechseln">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 000 17z" fill="currentColor"/></svg>
         </button>
+        <button id="btnFocus" class="icon" title="Vollbild" aria-label="Vollbild">
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        </button>
         <button id="btnMenu" class="icon" title="Mehr" aria-label="Mehr">
           <svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/></svg>
         </button>
@@ -77,6 +80,15 @@
       <canvas id="overlay"></canvas>
       <div id="selMenu" class="floating hidden"></div>
     </main>
+
+    <div id="focusBar">
+      <button id="focusUndo" aria-label="Rückgängig" title="Rückgängig">
+        <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>
+      </button>
+      <button id="focusExit" aria-label="Vollbild beenden" title="Vollbild beenden">
+        <svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+      </button>
+    </div>
 
     <div id="popover" class="popover hidden"></div>
 

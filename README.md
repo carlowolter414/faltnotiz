@@ -11,7 +11,10 @@ Notiz-App für iPad + Apple Pencil, die im Browser läuft (PWA). Sie bietet eine
 | Rückgängig / Wiederholen | Mit zwei bzw. drei Fingern tippen oder die Pfeile oben benutzen |
 | Werkzeug-Einstellungen | Das aktive Werkzeug noch einmal antippen oder den Farbpunkt rechts antippen |
 | **Einklappen** | Falt-Werkzeug wählen, mit dem Stift an der Falzstelle aufsetzen und **nach oben oder unten ziehen**. Der überstrichene Streifen verschwindet unter dem Papier |
-| **Ausklappen** | Die Falzkante oder den Reiter `↕ 24 mm` antippen (mit jedem Werkzeug oder mit dem Finger) |
+| **Ausklappen** | Im Reiter rechts auf `↕ 24 mm` tippen oder die Falzkante antippen (mit jedem Werkzeug oder mit dem Finger) |
+| **Abschnitt benennen** | Direkt nach dem Einklappen erscheinen Vorschläge (Skizze, Erklärung, Notiz, Beispiel, Rechnung, Idee, Aufgabe, Zusammenfassung) oder ein eigener Name. Später links im Reiter auf den Namen tippen |
+| **Abschnitt verschieben** | Den Reiter mit Finger oder Stift nach oben oder unten ziehen; eine blaue Linie zeigt das Ziel. Am Bildschirmrand scrollt die Seite mit |
+| Vollbild | Mit dem ⛶-Knopf verschwindet die Leiste und die Seite füllt die ganze Breite. Im Menü gibt es „Ganze A4-Seite anzeigen“ |
 | Formen | Linie, Kreis, Rechteck oder Dreieck zeichnen und den Stift am Ende kurz halten → wird gerade |
 | Lineal | Über die Lineal-Taste einblenden; mit einem Finger verschieben, mit zwei Fingern drehen. Wer am Rand entlang zeichnet, bekommt eine gerade Linie |
 | Lasso | Etwas umkreisen. Danach verschieben, an den Ecken skalieren, am blauen Punkt drehen. Im Menü: Kopieren, Farbe, Zoom auf die Auswahl |

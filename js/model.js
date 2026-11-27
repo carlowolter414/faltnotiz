@@ -241,6 +241,17 @@ export function applyCmd(doc, cmd, dir) {
     case 'prop':
       doc[cmd.key] = dir > 0 ? cmd.to : cmd.from;
       break;
+    case 'state': {
+      const s = dir > 0 ? cmd.after : cmd.before;
+      doc.strokes = s.strokes.slice();
+      doc.folds = s.folds.slice();
+      break;
+    }
+    case 'foldName': {
+      const name = dir > 0 ? cmd.to : cmd.from;
+      doc.folds = doc.folds.map((f) => (f.id === cmd.id ? { ...f, name } : f));
+      break;
+    }
     default:
       throw new Error('Unbekannter Befehl ' + cmd.type);
   }

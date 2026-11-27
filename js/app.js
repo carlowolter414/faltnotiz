@@ -40,6 +40,7 @@ import {
 import { renderScene, renderLiveStroke, edgeTabRect, formatLen } from './render.js';
 import { THEMES, resolveColor } from './theme.js';
 import * as store from './storage.js';
+import { moveSection } from './sections.js';
 import { initUI } from './ui.js';
 
 /* ------------------------------------------------------------------ */
@@ -110,14 +111,15 @@ const octx = ovC.getContext('2d');
 let W = 0;
 let H = 0;
 let DPR = 1;
+let lastFit = 0;
 
-const fitZoom = () => Math.max(0.2, (W - (W > 700 ? 48 : 16)) / PAGE_W);
+const isFocus = () => document.body.classList.contains('focus');
+const fitZoom = () => Math.max(0.2, (W - (isFocus() ? 0 : W > 700 ? 48 : 16)) / PAGE_W);
 const zMin = () => fitZoom() * 0.35;
 const zMax = () => fitZoom() * 12;
 
 function resize() {
   const r = stage.getBoundingClientRect();
-  const oldFit = W ? fitZoom() : 0;
   W = r.width;
   H = r.height;
   DPR = Math.min(window.devicePixelRatio || 1, 3);
@@ -125,7 +127,9 @@ function resize() {
     c.width = Math.round(W * DPR);
     c.height = Math.round(H * DPR);
   }
-  if (oldFit) app.view.z *= fitZoom() / oldFit;
+  const newFit = fitZoom();
+  if (lastFit) app.view.z *= newFit / lastFit;
+  lastFit = newFit;
   if (!app.ruler.cx) {
     app.ruler.cx = W / 2;
     app.ruler.cy = H / 2;
@@ -149,10 +153,11 @@ function clampView() {
   const v = app.view;
   v.z = clamp(v.z, zMin(), zMax());
   const visW = W / v.z;
-  if (PAGE_W <= visW) v.x = -(visW - PAGE_W) / 2;
+  if (PAGE_W <= visW + 1 / v.z) v.x = -(visW - PAGE_W) / 2;
   else v.x = clamp(v.x, -24 / v.z, PAGE_W - visW + 24 / v.z);
   const maxY = Math.max(0, displayEnd() - (H / v.z) * 0.5);
-  v.y = clamp(v.y, -60 / v.z, maxY);
+  const minY = Math.min(-60 / v.z, -(H / v.z - A4_H) / 2);
+  v.y = clamp(v.y, minY, maxY);
 }
 
 const toDisplay = (p) => ({ x: p.x / app.view.z + app.view.x, y: p.y / app.view.z + app.view.y });
@@ -182,7 +187,16 @@ function frame(t) {
   }
   if (dirtyMain) {
     dirtyMain = false;
-    renderScene({ ctx: mctx, w: W, h: H, dpr: DPR, view: app.view, doc: app.doc, layout: app.layout });
+    renderScene({
+      ctx: mctx,
+      w: W,
+      h: H,
+      dpr: DPR,
+      view: app.view,
+      doc: app.doc,
+      layout: app.layout,
+      dragFoldId: sectionDrag && sectionDrag.dragging ? sectionDrag.fold.id : null,
+    });
     app.ui && app.ui.positionSelectionMenu();
   }
   if (dirtyOv) {
@@ -223,6 +237,40 @@ function tweenView(target, dur = 280) {
 export function zoomToRect(x0, y0, x1, y1) {
   const z = clamp(Math.min((W * 0.86) / Math.max(x1 - x0, 1), (H * 0.7) / Math.max(y1 - y0, 1)), zMin(), zMax());
   tweenView({ z, x: (x0 + x1) / 2 - W / (2 * z), y: (y0 + y1) / 2 - H / (2 * z) });
+}
+
+/** Vollbild: Werkzeugleiste ausblenden, Seite randlos; echtes Vollbild, wo der Browser es erlaubt. */
+export function toggleFocus(on = !isFocus()) {
+  document.body.classList.toggle('focus', on);
+  const de = document.documentElement;
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  try {
+    if (on && !standalone) {
+      const req = de.requestFullscreen || de.webkitRequestFullscreen;
+      if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+        const r = req.call(de);
+        if (r && r.catch) r.catch(() => {});
+      }
+    } else if (!on && (document.fullscreenElement || document.webkitFullscreenElement)) {
+      const ex = document.exitFullscreen || document.webkitExitFullscreen;
+      if (ex) {
+        const r = ex.call(document);
+        if (r && r.catch) r.catch(() => {});
+      }
+    }
+  } catch (_) {
+    /* nicht unterstützt */
+  }
+  app.ui && app.ui.closePopovers();
+  resize(); // Zoom an die neue (randlose) Seitenbreite anpassen
+}
+
+/** Ganze A4-Seite (Breite und Höhe) auf den Bildschirm bringen. */
+export function fitPage() {
+  const z = Math.min(W / PAGE_W, H / A4_H) * 0.98;
+  const center = app.view.y + H / (2 * app.view.z);
+  const pageTop = Math.max(0, Math.floor(center / A4_H) * A4_H);
+  tweenView({ z, x: 0, y: pageTop - (H / z - A4_H) / 2 });
 }
 
 export function resetZoom() {
@@ -301,6 +349,33 @@ function drawOverlay() {
       ctx.arc(clamp(act.px, x0, x1), hs.y, 7, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  // Abschnitt verschieben: Ziellinie
+  if (sectionDrag && sectionDrag.dragging) {
+    const { d } = sectionTarget(sectionDrag);
+    const y = toScreen(0, d).y;
+    const x0 = toScreen(0, 0).x;
+    const x1 = toScreen(PAGE_W, 0).x;
+    ctx.save();
+    ctx.strokeStyle = T.accent;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x1, y);
+    ctx.stroke();
+    const label = `${sectionDrag.fold.name || 'Abschnitt'} hierher`;
+    ctx.font = '600 13px -apple-system, system-ui, sans-serif';
+    const tw = ctx.measureText(label).width + 22;
+    const lx = clamp(sectionDrag.p.x - tw - 20, 8, W - tw - 8);
+    ctx.fillStyle = T.accent;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(lx, y - 14, tw, 28, 14) : ctx.rect(lx, y - 14, tw, 28);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, lx + 11, y + 0.5);
     ctx.restore();
   }
 
@@ -616,15 +691,102 @@ export function selectionScreenRect() {
 /* Falten                                                              */
 /* ------------------------------------------------------------------ */
 
+/** Treffer auf Reiter (zone 'name' | 'open') oder – falls lineToo – auf die Falzkante ('line'). */
 function hitEdge(p, lineToo) {
   const x0 = toScreen(0, 0).x;
   const x1 = toScreen(PAGE_W, 0).x;
   for (const e of app.layout.edges) {
     const r = edgeTabRect(e, app.view, W);
-    if (p.x >= r.x - 12 && p.x <= r.x + r.w + 12 && p.y >= r.y - 12 && p.y <= r.y + r.h + 12) return e;
-    if (lineToo && Math.abs(p.y - r.sy) < 16 && p.x >= x0 && p.x <= x1) return e;
+    if (p.x >= r.x - 10 && p.x <= r.x + r.w + 10 && p.y >= r.y - 12 && p.y <= r.y + r.h + 12) {
+      return { edge: e, zone: p.x < r.splitX ? 'name' : 'open', rect: r };
+    }
+  }
+  if (lineToo) {
+    for (const e of app.layout.edges) {
+      const r = edgeTabRect(e, app.view, W);
+      if (Math.abs(p.y - r.sy) < 16 && p.x >= x0 && p.x <= x1) return { edge: e, zone: 'line', rect: r };
+    }
   }
   return null;
+}
+
+/* ---------- Abschnitte: verschieben & benennen ---------- */
+
+let sectionDrag = null; // {fold, hit, sx, sy, p, dragging, scroll}
+
+function beginSectionPress(hit, p) {
+  sectionDrag = { fold: hit.edge.fold, hit, sx: p.x, sy: p.y, p, dragging: false, scroll: null };
+}
+
+function sectionPressMove(p) {
+  const s = sectionDrag;
+  if (!s) return;
+  s.p = p;
+  if (!s.dragging && Math.abs(p.y - s.sy) > 10) {
+    s.dragging = true;
+    clearSelection();
+    app.ui && app.ui.closePopovers();
+    // automatisch scrollen, wenn der Reiter an den Rand gezogen wird
+    s.scroll = (t) => {
+      if (sectionDrag !== s) return false;
+      const edge = 70;
+      let v = 0;
+      if (s.p.y < edge) v = -(edge - s.p.y) / edge;
+      else if (s.p.y > H - edge) v = (s.p.y - (H - edge)) / edge;
+      if (v) {
+        app.view.y += (v * 14) / app.view.z;
+        clampView();
+      }
+      return true;
+    };
+    animators.add(s.scroll);
+  }
+  invalidate();
+}
+
+function sectionTarget(s) {
+  const d = Math.max(0, toDisplay(s.p).y);
+  return { d, T: mapToContent(app.layout, d, 'before') };
+}
+
+function endSectionPress(p) {
+  const s = sectionDrag;
+  if (!s) return;
+  sectionDrag = null;
+  if (s.scroll) animators.delete(s.scroll);
+  if (s.dragging) {
+    const fold = app.doc.folds.find((f) => f.id === s.fold.id);
+    const { T } = sectionTarget({ p });
+    const res = fold && moveSection(app.doc, fold, T);
+    if (res) {
+      const before = { strokes: app.doc.strokes, folds: app.doc.folds };
+      app.history.push({ type: 'state', before, after: res }, false);
+      relayout();
+      changed();
+    } else invalidate();
+    return;
+  }
+  if (Math.hypot(p.x - s.sx, p.y - s.sy) > 12) return;
+  if (s.hit.zone === 'name') openNamer(s.fold.id);
+  else unfold(s.fold);
+}
+
+function openNamer(foldId) {
+  const e = app.layout.edges.find((x) => x.fold.id === foldId);
+  if (!e || !app.ui) return;
+  const r = edgeTabRect(e, app.view, W);
+  const st = stage.getBoundingClientRect();
+  app.ui.openSectionNamer(e.fold, { left: st.left + r.x, top: st.top + r.y, right: st.left + r.x + r.w, bottom: st.top + r.y + r.h });
+}
+
+export function renameSection(foldId, name) {
+  const f = app.doc.folds.find((x) => x.id === foldId);
+  if (!f) return;
+  const to = name ? name.trim().slice(0, 40) : '';
+  if ((f.name || '') === to) return;
+  app.history.push({ type: 'foldName', id: foldId, from: f.name || '', to }, false);
+  relayout();
+  changed();
 }
 
 export function unfold(fold) {
@@ -675,8 +837,11 @@ function finishFold(a) {
       app.anim = null;
       app.blockInput = false;
       if (valid) {
-        app.history.push({ type: 'fold', fold: { id: uid(), y0: a.c0, y1: a.c1 } }, false);
+        const fold = { id: uid(), y0: a.c0, y1: a.c1, name: '' };
+        app.history.push({ type: 'fold', fold }, false);
         changed();
+        relayout();
+        openNamer(fold.id); // direkt Namen vorschlagen
       }
       relayout();
       invalidate();
@@ -700,9 +865,26 @@ function pos(e) {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
+let lastPenPressure = 0.5;
 function pressureOf(e) {
-  if (e.pointerType === 'pen') return e.pressure > 0 ? e.pressure : 0.5;
+  if (e.pointerType === 'pen') {
+    // Safari liefert bei zusammengefassten Events teils 0 -> letzten Wert weiterverwenden
+    if (e.pressure > 0) lastPenPressure = e.pressure;
+    return lastPenPressure;
+  }
   return 0.5;
+}
+
+/**
+ * Gehört das Event zur laufenden Werkzeugaktion? Bei Stift/Maus nicht nur über die
+ * pointerId: iPadOS wechselt beim Apple Pencil (Hover) teils die ID zwischen
+ * pointerdown und pointermove – dann wurden Bewegungen verworfen und jeder Strich
+ * bestand nur aus einem Punkt ("gepunktete Schrift").
+ */
+function ownsAct(e) {
+  if (!act) return false;
+  if (act.id === e.pointerId) return true;
+  return e.pointerType !== 'touch' && act.pointerType === e.pointerType;
 }
 
 ovC.addEventListener('pointerdown', onDown, { passive: false });
@@ -735,6 +917,7 @@ function onDown(e) {
     touchDown(e, p);
     return;
   }
+  if (e.pointerType === 'pen') lastPenPressure = e.pressure > 0 ? e.pressure : 0.5;
   if (act) {
     if (act.id === e.pointerId) return;
     // hängengebliebene Aktion (verlorenes pointerup) sauber beenden
@@ -763,7 +946,12 @@ function onMove(e) {
     touchMove(e, p);
     return;
   }
-  if (act && act.id === e.pointerId) {
+  if (ownsAct(e)) {
+    // Stift schwebt wieder (pointerup verloren) -> Aktion beenden statt weiterzuzeichnen
+    if (e.pointerType !== 'touch' && e.buttons === 0 && act.pointerType !== 'touch') {
+      endTool(e, p);
+      return;
+    }
     moveTool(e, p);
     return;
   }
@@ -780,7 +968,7 @@ function onUp(e) {
     touchUp(e, p);
     return;
   }
-  if (act && act.id === e.pointerId) endTool(e, p);
+  if (ownsAct(e)) endTool(e, p);
 }
 
 function onCancel(e) {
@@ -793,7 +981,11 @@ function onCancel(e) {
     } else setupGesture();
     return;
   }
-  if (act && act.id === e.pointerId) cancelTool();
+  if (ownsAct(e)) {
+    // Bei Tinte den bisherigen Strich behalten statt ihn zu verwerfen
+    if (act.kind === 'ink') endTool(e, pos(e));
+    else cancelTool();
+  }
 }
 
 /* ---------- Finger-Gesten ---------- */
@@ -815,9 +1007,19 @@ function touchDown(e, p) {
 
 function setupGesture() {
   const pts = [...touches.values()];
+  if (sectionDrag && pts.length !== 1) {
+    // zweiter Finger: Abschnitt-Ziehen abbrechen
+    if (sectionDrag.scroll) animators.delete(sectionDrag.scroll);
+    sectionDrag = null;
+    invalidate();
+  }
   if (pts.length === 1) {
     const p = pts[0];
-    if (app.ruler.visible && Math.abs(rulerLocal(p).across) < RULER_HALF) {
+    const hit = !gesture && hitEdge(p, false);
+    if (hit) {
+      beginSectionPress(hit, p);
+      gesture = { type: 'section' };
+    } else if (app.ruler.visible && Math.abs(rulerLocal(p).across) < RULER_HALF) {
       gesture = { type: 'ruler', last: { x: p.x, y: p.y } };
     } else {
       gesture = { type: 'pan', last: { x: p.x, y: p.y }, t: performance.now(), vx: 0, vy: 0 };
@@ -845,7 +1047,9 @@ function touchMove(e, p) {
   }
   if (!gesture || app.blockInput) return;
   const v = app.view;
-  if (gesture.type === 'pan') {
+  if (gesture.type === 'section') {
+    sectionPressMove(p);
+  } else if (gesture.type === 'pan') {
     const now = performance.now();
     const dx = p.x - gesture.last.x;
     const dy = p.y - gesture.last.y;
@@ -894,6 +1098,12 @@ function touchUp(e, p) {
     return;
   }
   const now = performance.now();
+  if (gesture && gesture.type === 'section') {
+    endSectionPress(p);
+    gesture = null;
+    tapInfo = null;
+    return;
+  }
   if (tapInfo && !tapInfo.moved && now - tapInfo.t0 < 350) {
     if (tapInfo.maxCount === 1 && !app.settings.fingerDraw) fingerTap(p, now);
     else if (tapInfo.maxCount === 2) undo();
@@ -906,9 +1116,9 @@ function touchUp(e, p) {
 }
 
 function fingerTap(p, now) {
-  const e = hitEdge(p, true);
-  if (e) {
-    unfold(e.fold);
+  const hit = hitEdge(p, true);
+  if (hit) {
+    unfold(hit.edge.fold);
     lastTap = null;
     return;
   }
@@ -984,9 +1194,10 @@ function startTool(e, p, ptype) {
   const tool = app.settings.tool;
   const base = { id: e.pointerId, pointerType, sx: p.x, sy: p.y };
 
-  const edge = hitEdge(p, tool === 'fold');
-  if (edge) {
-    act = { ...base, kind: 'edgeTap', edge };
+  const hit = hitEdge(p, tool === 'fold');
+  if (hit) {
+    act = { ...base, kind: 'section' };
+    beginSectionPress(hit, p);
     return;
   }
   if (app.ruler.visible) {
@@ -1037,6 +1248,9 @@ function moveTool(e, p) {
       act.last = p;
       invalidate(false, true);
       break;
+    case 'section':
+      sectionPressMove(p);
+      break;
     default:
       break;
   }
@@ -1046,9 +1260,9 @@ function endTool(e, p) {
   const a = act;
   if (!a) return;
   switch (a.kind) {
-    case 'edgeTap':
+    case 'section':
       act = null;
-      if (Math.hypot(p.x - a.sx, p.y - a.sy) < 12) unfold(a.edge.fold);
+      endSectionPress(p);
       break;
     case 'ink':
       if (!a.shape) inkMove(p, pressureOf(e), true);
@@ -1090,6 +1304,10 @@ function cancelTool() {
   if (a.kind === 'ink') clearTimeout(a.holdTimer);
   if (a.kind === 'erase') commitErase(a);
   if (a.kind === 'transform') transformEnd(a);
+  if (a.kind === 'section' && sectionDrag) {
+    if (sectionDrag.scroll) animators.delete(sectionDrag.scroll);
+    sectionDrag = null;
+  }
   if (a.kind === 'fold' && app.anim) {
     app.anim = null;
     relayout();
@@ -1171,7 +1389,7 @@ function inkMove(p, pr, final = false) {
     const k = 1 - a.brush.smoothing;
     a.sm.x += (d.x - a.sm.x) * k;
     a.sm.y += (d.y - a.sm.y) * k;
-    a.sm.p += (pr - a.sm.p) * 0.45;
+    a.sm.p += (pr - a.sm.p) * 0.2;
   }
   const n = a.pts.length;
   if (n && Math.hypot(a.sm.x - a.pts[n - 3], a.sm.y - a.pts[n - 2]) < 0.35 / app.view.z) return;
@@ -1606,6 +1824,9 @@ async function boot() {
     redo,
     unfoldAll,
     resetZoom,
+    fitPage,
+    toggleFocus,
+    renameSection,
     deleteSelection,
     copySelection,
     paste,

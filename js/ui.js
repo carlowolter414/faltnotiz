@@ -5,6 +5,7 @@ import { INK_COLORS, MARKER_COLORS, resolveColor, customColorSpec } from './them
 import * as store from './storage.js';
 import { exportSVG, exportPNG, exportJSON, parseImport, deliverFile } from './exporter.js';
 import { uid } from './model.js';
+import { SECTION_NAMES } from './sections.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (html) => {
@@ -50,11 +51,51 @@ export function initUI(api) {
     popover.appendChild(content);
     popover.classList.remove('hidden');
     popoverFor = key;
-    const r = anchor.getBoundingClientRect();
+    const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor;
     const pw = popover.offsetWidth;
-    const x = Math.min(Math.max(8, r.left + r.width / 2 - pw / 2), window.innerWidth - pw - 8);
+    const ph = popover.offsetHeight;
+    const cx = (r.left + r.right) / 2;
+    const x = Math.min(Math.max(8, cx - pw / 2), window.innerWidth - pw - 8);
+    let y = r.bottom + 8;
+    if (y + ph > window.innerHeight - 8) y = Math.max(8, r.top - ph - 8);
     popover.style.left = x + 'px';
-    popover.style.top = r.bottom + 8 + 'px';
+    popover.style.top = y + 'px';
+  }
+
+  /** Abschnitt benennen: feste Vorschläge + eigener Name. */
+  function openSectionNamer(fold, rect) {
+    const el = h('<div class="pop namer"></div>');
+    el.appendChild(h('<div class="pop-title">Abschnitt benennen</div>'));
+    const chips = h('<div class="chips"></div>');
+    for (const n of SECTION_NAMES) {
+      const b = h(`<button class="chip${fold.name === n ? ' on' : ''}">${esc(n)}</button>`);
+      b.addEventListener('click', () => {
+        api.renameSection(fold.id, n);
+        closePopovers();
+      });
+      chips.appendChild(b);
+    }
+    el.appendChild(chips);
+    const form = h(`<form class="row custom-name">
+      <input type="text" maxlength="40" placeholder="Eigener Name …" value="${esc(SECTION_NAMES.includes(fold.name) ? '' : fold.name || '')}">
+      <button class="btn" type="submit">OK</button></form>`);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = $('input', form).value.trim();
+      if (v) api.renameSection(fold.id, v);
+      closePopovers();
+    });
+    el.appendChild(form);
+    if (fold.name) {
+      const rm = h('<button class="menu-item danger-text">Name entfernen</button>');
+      rm.addEventListener('click', () => {
+        api.renameSection(fold.id, '');
+        closePopovers();
+      });
+      el.appendChild(rm);
+    }
+    popoverFor = null;
+    openPopover(rect, el, 'namer:' + fold.id);
   }
 
   document.addEventListener('pointerdown', (e) => {
@@ -218,6 +259,8 @@ export function initUI(api) {
     };
     btn('Alle Falten ausklappen', () => api.unfoldAll());
     btn('Auf Seitenbreite zoomen', () => api.resetZoom());
+    btn('Ganze A4-Seite anzeigen', () => api.fitPage());
+    btn('Vollbild', () => api.toggleFocus(true));
     el.appendChild(h('<hr>'));
     btn('Als SVG exportieren (Vektor, ausgeklappt)', () => deliverFile(exportSVG(app.doc)));
     btn('Als PNG exportieren (wie angezeigt)', async () => deliverFile(await exportPNG(app.doc)));
@@ -252,6 +295,9 @@ export function initUI(api) {
     if (t && t.trim()) api.renameDoc(t.trim());
   });
   $('#btnLibrary').addEventListener('click', () => openLibrary());
+  $('#btnFocus').addEventListener('click', () => api.toggleFocus(true));
+  $('#focusExit').addEventListener('click', () => api.toggleFocus(false));
+  $('#focusUndo').addEventListener('click', () => api.undo());
 
   fileInput.addEventListener('change', async () => {
     const f = fileInput.files[0];
@@ -452,5 +498,5 @@ export function initUI(api) {
     await deliverFile(exportJSON(docs));
   });
 
-  return { refresh, toast, closePopovers, updateSelectionMenu, positionSelectionMenu, showPasteMenu };
+  return { refresh, toast, closePopovers, updateSelectionMenu, positionSelectionMenu, showPasteMenu, openSectionNamer };
 }

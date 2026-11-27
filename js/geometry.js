@@ -33,6 +33,33 @@ function circle(x, y, r) {
 }
 
 /**
+ * Breitenverlauf glätten: zwei Durchgänge eines [1,2,1]-Filters und danach die
+ * Änderung pro Strecke begrenzen. Verhindert "perlige" Striche bei
+ * schwankendem Stiftdruck.
+ */
+function smoothRadii(R, P) {
+  const n = R.length;
+  if (n < 3) return;
+  for (let pass = 0; pass < 2; pass++) {
+    let prev = R[0];
+    for (let i = 1; i < n - 1; i++) {
+      const cur = R[i];
+      R[i] = (prev + 2 * cur + R[i + 1]) / 4;
+      prev = cur;
+    }
+  }
+  for (let dir = 0; dir < 2; dir++) {
+    for (let k = 1; k < n; k++) {
+      const i = dir ? n - 1 - k : k;
+      const j = dir ? i + 1 : i - 1;
+      const len = Math.hypot(P[3 * i] - P[3 * j], P[3 * i + 1] - P[3 * j + 1]);
+      const maxR = R[j] + 0.25 * len + 0.02;
+      if (R[i] > maxR) R[i] = maxR;
+    }
+  }
+}
+
+/**
  * Kontur eines Strichs als SVG-Pfaddaten: Kreise an den Punkten und
  * Vierecke zwischen den Punkten, alle im Uhrzeigersinn -> Vereinigung
  * per nonzero-Füllregel. Funktioniert für Canvas (Path2D) und SVG-Export.
@@ -49,6 +76,7 @@ export function strokeToPathData(s) {
     const ang = Math.atan2(P[3 * b + 1] - P[3 * a + 1], P[3 * b] - P[3 * a]);
     R[i] = radiusAt(brush, s.width, P[3 * i + 2], ang);
   }
+  smoothRadii(R, P);
   if (n === 1) return circle(P[0], P[1], R[0]);
   let d = '';
   let prevDir = null;
